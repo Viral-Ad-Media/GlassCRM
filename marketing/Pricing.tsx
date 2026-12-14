@@ -10,7 +10,7 @@ export function PricingPage() {
           <a className="button" href="/contact">
             Request access
           </a>
-          <a className="button button-secondary" href="/app">
+          <a className="button button-secondary" href="/login">
             Open workspace
           </a>
         </div>
@@ -81,8 +81,8 @@ export function PricingPage() {
             <details>
               <summary>Can I create multiple workspaces?</summary>
               <p>
-                The current product supports a single workspace. Public signup
-                and multiple workspace creation are not available.
+                The current product is in private preview. Public signup and
+                multiple workspace creation are not available.
               </p>
             </details>
             <details>

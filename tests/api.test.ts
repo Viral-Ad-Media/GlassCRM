@@ -26,6 +26,7 @@ test("API protects data, validates mutations, rejects cross-origin writes, and r
     },
   );
   let cookie = "";
+  let workspaceId: string | undefined;
   const request = (
     path: string,
     method = "GET",
@@ -37,6 +38,7 @@ test("API protects data, validates mutations, rejects cross-origin writes, and r
       headers: {
         Origin: allowedOrigin,
         Cookie: cookie,
+        ...(workspaceId ? { "x-glasscrm-workspace": workspaceId } : {}),
         "Content-Type": "application/json",
       },
       body: data === undefined ? undefined : JSON.stringify(data),
@@ -58,6 +60,7 @@ test("API protects data, validates mutations, rejects cross-origin writes, and r
         reject(new Error(`Server exited ${code}`));
       });
     });
+    assert.equal((await request("ready")).status, 200);
     assert.equal((await request("workspace")).status, 401);
     assert.equal(
       (
@@ -146,6 +149,164 @@ test("API protects data, validates mutations, rejects cross-origin writes, and r
     assert.equal(response.status, 200);
     snapshot = (await response.json()) as Snapshot;
     const dealId = snapshot.deals[0]!.id;
+    const created = await request("workspaces", "POST", {
+      name: "Second Business",
+    });
+    assert.equal(created.status, 201);
+    const second = (await created.json()) as { id: string };
+    workspaceId = second.id;
+    const empty = (await (await request("workspace")).json()) as Snapshot;
+    assert.deepEqual(empty.leads, []);
+    assert.deepEqual(empty.deals, []);
+    assert.deepEqual(empty.activities, []);
+    assert.deepEqual(empty.appointments, []);
+    assert.deepEqual(empty.tags, []);
+    assert.equal(empty.settings.workspaceName, "Second Business");
+    assert.equal(
+      empty.events.some((event) => event.action.includes("API Alice")),
+      false,
+    );
+    assert.equal((await request(`leads/${leadId}`, "PUT", lead)).status, 404);
+    assert.equal((await request(`leads/${leadId}`, "DELETE")).status, 404);
+    assert.equal(
+      (
+        await request("activities", "POST", {
+          leadId,
+          kind: "note",
+          text: "Other workspace",
+        })
+      ).status,
+      404,
+    );
+    assert.equal(
+      (
+        await request(`bookings/${leadId}/location`, "PUT", {
+          meeting: { method: "phone" },
+          email: false,
+        })
+      ).status,
+      404,
+    );
+    assert.equal(
+      (
+        await request("deals", "POST", {
+          title: "Cross-workspace deal",
+          leadId,
+          value: 1,
+          probability: 10,
+          stageId: "new",
+        })
+      ).status,
+      400,
+    );
+    assert.equal(
+      (
+        await request("team", "PUT", {
+          email: "restricted@example.com",
+          role: "viewer",
+        })
+      ).status,
+      200,
+    );
+    const secondLeadResponse = await request("leads", "POST", {
+      ...lead,
+      name: "Private Second Lead",
+    });
+    assert.equal(secondLeadResponse.status, 200);
+    const secondLead = ((await secondLeadResponse.json()) as Snapshot)
+      .leads[0]!;
+    const firstWrite = await fetch(`${origin}/api/leads/${secondLead.id}`, {
+      method: "PUT",
+      headers: {
+        Origin: origin,
+        Cookie: cookie,
+        "Content-Type": "application/json",
+        "x-glasscrm-workspace": second.id,
+        "x-glasscrm-record-version": secondLead.updatedAt,
+      },
+      body: JSON.stringify({ ...lead, name: "Latest Second Lead" }),
+    });
+    assert.equal(firstWrite.status, 200);
+    const staleWrite = await fetch(`${origin}/api/leads/${secondLead.id}`, {
+      method: "PUT",
+      headers: {
+        Origin: origin,
+        Cookie: cookie,
+        "Content-Type": "application/json",
+        "x-glasscrm-workspace": second.id,
+        "x-glasscrm-record-version": secondLead.updatedAt,
+      },
+      body: JSON.stringify({ ...lead, name: "Stale lead" }),
+    });
+    assert.equal(staleWrite.status, 409);
+    assert.equal(
+      (
+        await request("leads", "POST", {
+          ...lead,
+          assigneeId: "restricted-user",
+        })
+      ).status,
+      400,
+    );
+    cookie = restrictedLogin.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0]!)
+      .join("; ");
+    const viewerSnapshot = await request("workspace");
+    assert.equal(viewerSnapshot.status, 200);
+    assert.equal(
+      ((await viewerSnapshot.json()) as Snapshot).leads[0]?.name,
+      "Latest Second Lead",
+    );
+    assert.equal((await request("leads", "POST", lead)).status, 403);
+    assert.equal(
+      (
+        await request("team", "PUT", {
+          email: "restricted@example.com",
+          role: "admin",
+        })
+      ).status,
+      403,
+    );
+    workspaceId = "00000000-0000-4000-8000-000000000001";
+    assert.equal((await request("workspace")).status, 403);
+    workspaceId = second.id;
+    cookie = administratorCookie;
+    assert.equal(
+      (
+        await request("team", "PUT", {
+          email: "restricted@example.com",
+          role: "member",
+        })
+      ).status,
+      200,
+    );
+    const assignment = await request("leads", "POST", {
+      ...lead,
+      assigneeId: "restricted-user",
+    });
+    assert.equal(assignment.status, 200);
+    assert.ok(
+      ((await assignment.json()) as Snapshot).leads.some(
+        (record) => record.assigneeId === "restricted-user",
+      ),
+    );
+    assert.equal(
+      (
+        await request("team", "PUT", {
+          email: "restricted@example.com",
+          role: null,
+        })
+      ).status,
+      200,
+    );
+    workspaceId = undefined;
+    assert.equal(
+      ((await (await request("workspace")).json()) as Snapshot).leads.some(
+        (record) => record.id === secondLead.id,
+      ),
+      false,
+    );
     assert.equal((await request(`leads/${leadId}`, "DELETE")).status, 400);
     response = await request(`deals/${dealId}`, "PUT", {
       title: "Test deal",
@@ -203,6 +364,7 @@ test("API protects data, validates mutations, rejects cross-origin writes, and r
       .join("; ");
     assert.equal((await request("auth/sign-out", "POST", {})).status, 200);
     await db.pool.query('DELETE FROM "rateLimit"');
+    await db.pool.query("DELETE FROM crm_auth_limits");
     for (let i = 0; i < 10; i++)
       assert.equal(
         (
@@ -221,6 +383,15 @@ test("API protects data, validates mutations, rejects cross-origin writes, and r
         })
       ).status,
       429,
+    );
+    assert.equal(
+      (
+        await request("auth/sign-in/email", "POST", {
+          email: "restricted@example.com",
+          password: "restricted-user-password",
+        })
+      ).status,
+      200,
     );
   } catch (error) {
     console.error("API assertion failed", error);

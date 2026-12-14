@@ -500,6 +500,8 @@ _(Documentation drift previously present in `README.md` — missing `002-superad
 
 ## 9. Target Multi-Tenant SaaS Requirements & Phased Roadmap
 
+**Implementation update.** The current app has workspace membership roles, switching, and row-level security for CRM records. The optional verified signup flow creates a workspace and owner membership, records legal acceptance, and uses one-time email links. Owners and admins can issue and revoke role-specific workspace invitations. Public signup requires configured account email, Terms of Service, and Privacy Policy URLs. The audited baseline below describes the earlier commit. Production email delivery verification and the other launch gates still require their own checks. See the [current setup instructions](../README.md#email-invitations-and-verified-signup).
+
 ### 9.1 Planned SaaS Functional Requirements (`FR-SAAS`)
 
 | ID           | Phase   | Requirement                                                                                                                                                                                                                                                                  |

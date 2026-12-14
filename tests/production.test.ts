@@ -54,6 +54,11 @@ test("production serves bundled assets, adds security headers, and marks the ses
       assert.equal(page.status, 200);
       assert.match(await page.text(), /<main id="main-content"/);
     }
+    for (const route of ["/inquire", "/book"]) {
+      const publicPage = await fetch(`http://localhost:3220${route}`);
+      assert.equal(publicPage.status, 200);
+      assert.match(await publicPage.text(), /id="root"/);
+    }
     const app = await fetch("http://localhost:3220/app");
     assert.equal(app.status, 200);
     assert.equal(app.headers.get("x-robots-tag"), "noindex, nofollow");
@@ -91,6 +96,67 @@ test("production serves bundled assets, adds security headers, and marks the ses
   } finally {
     child.kill("SIGTERM");
     await once(child, "exit");
+    await db.close();
+  }
+});
+
+test("Vercel rewrites reach the API handler without starting its own listener or mail worker", async () => {
+  const db = await database();
+  const child = spawn(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "-e",
+      `import {createServer} from "node:http";
+    import handler from "./api/handler.ts";
+    const server=createServer(handler);
+    server.listen(0,"127.0.0.1",()=>console.log(server.address().port));`,
+    ],
+    {
+      env: {
+        ...process.env,
+        VERCEL: "1",
+        CRM_ORIGIN: "https://glasscrm.example.com",
+        DATABASE_URL: db.connectionString,
+        BETTER_AUTH_SECRET: testSecret,
+        CRON_SECRET: "test-cron-secret-is-long-enough-123456",
+        NODE_ENV: "production",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  const exited = once(child, "exit");
+  try {
+    const address = await new Promise<string>((resolve, reject) => {
+      const timeout = setTimeout(
+        () => reject(new Error("Function test server did not start")),
+        10000,
+      );
+      child.stdout.once("data", (chunk) => {
+        clearTimeout(timeout);
+        resolve(`http://127.0.0.1:${String(chunk).trim()}`);
+      });
+      void exited.then(() => {
+        clearTimeout(timeout);
+        reject(new Error("Function test server exited"));
+      });
+    });
+    const request = (path: string) =>
+      fetch(`${address}/api/handler?__glasscrm_route=${path}`);
+    const ready = await request("ready");
+    assert.equal(ready.status, 200);
+    assert.deepEqual(await ready.json(), { ok: true });
+    const signup = await request("public/signup");
+    assert.equal(signup.status, 200);
+    assert.equal((await signup.json()).signupEnabled, false);
+    assert.ok(signup.headers.get("x-request-id"));
+    assert.equal((await request("workspace")).status, 401);
+    assert.equal((await request("ops/process-mail")).status, 401);
+  } finally {
+    child.kill("SIGTERM");
+    await exited;
     await db.close();
   }
 });

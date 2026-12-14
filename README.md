@@ -1,8 +1,8 @@
 # GlassCRM
 
-A focused, self-hosted sales CRM for **one administrator workspace**, built with React 19, TypeScript, a pure Node.js HTTP server, **Neon PostgreSQL**, and self-managed **Better Auth**. Leads, deals, settings, activity logs, users, sessions, and login rate limits are stored in PostgreSQL — no runtime SQLite database or persistent Render disk is required.
+A focused, self-hosted sales CRM for small sales teams, built with React 19, TypeScript, a pure Node.js HTTP server, **Neon PostgreSQL**, and self-managed **Better Auth**. Leads, deals, settings, activity logs, users, sessions, and login rate limits are stored in PostgreSQL — no runtime SQLite database or persistent Render disk is required.
 
-> **Status: Private preview (single workspace).** Public registration, multi-tenant data isolation, team roles, invitations, email delivery, subscription billing, and plan limits are not yet implemented. The public website discloses these limits truthfully and publishes no unapproved prices.
+> **Status: Private preview.** Workspace creation, email invitations, and optional verified public signup are supported. Subscriptions are planned.
 
 ## Documentation
 
@@ -34,7 +34,7 @@ Prerendered static HTML routes served at `/`, `/product`, `/pricing`, and `/cont
 | `/app#/leads`      | Leads        | Create, edit, delete (FK-protected), search, status filter, 20-per-page pagination, and formula-safe filtered CSV export (`glasscrm-leads.csv`) |
 | `/app#/pipeline`   | Pipeline     | Create, edit, delete, drag-and-drop or keyboard/touch `<select>` movement across `New`, `Qualified`, `Proposal`, `Negotiation`, `Won`, `Lost`   |
 | `/app#/settings`   | Settings     | Saved workspace name, support email metadata, and `Light` / `Dark` / `System` appearance                                                        |
-| `/app#/billing`    | Capabilities | Truthful summary of installed single-workspace capabilities with no checkout or paid-plan claims                                                |
+| `/app#/billing`    | Capabilities | Truthful summary of installed workspace capabilities with no checkout or paid-plan claims                                                       |
 | `/app#/superadmin` | Superadmin   | Protected platform overview: account/session/record totals, DB/auth health, 25/page user directory, session revocation, and recent activity     |
 | Shell              | Navigation   | Global search (leads & deals), `New lead` shortcut, recent activity popover (last 50 events), accessible mobile drawer, and sign-out            |
 
@@ -43,7 +43,7 @@ Prerendered static HTML routes served at `/`, `/product`, `/pricing`, and `/cont
 - Foreign keys (`ON DELETE RESTRICT`) prevent deleting a lead that still has linked deals.
 - Lead, deal, and settings mutations write audit entries to `crm_events` inside the same PostgreSQL transaction.
 - CSV exports prepend UTF-8 BOM, escape double quotes, and neutralize formula-leading characters (`=`, `+`, `-`, `@`, `\t`, `\r`).
-- Revenue and win rate use closed deals' most recent `updatedAt` timestamps grouped in UTC; they are not immutable accounting records. Lead, open-deal, and stage counts reflect the current workspace.
+- Revenue and win rate use the recorded deal close date. Older closed records fall back to their last update timestamp until migrated or edited. Lead, open-deal, and stage counts reflect the current workspace.
 - Moving a deal to `Won` sets probability to `100%`; moving to `Lost` sets `0%`.
 
 ## UI and UX
@@ -71,10 +71,49 @@ npm run dev
 
 - Public site: **http://localhost:3000**
 - Protected workspace: **http://localhost:3000/app**
+- Sign in: **http://localhost:3000/login**
+- Sample workspace: **http://localhost:3000/demo**
 
 Vite proxies `/api` to the backend on port `3001`. Use the configured `CRM_ORIGIN` hostname consistently — non-`GET` `/api/*` requests from any other origin return `403`. Startup runs additive schema migrations before opening the port, then bootstraps the first administrator only when `crm_administrator` is empty.
 
 > **Security note:** `.env` and `.env.*` (except `.env.example`) are ignored by Git. Never prefix `DATABASE_URL`, `BETTER_AUTH_SECRET`, or administrator credentials with `VITE_`. No Gemini API key is required.
+
+## First pilot
+
+The workspace setup panel offers a name, lead creation, CSV import, and a sample-data demo. The demo uses fictional records without calling the CRM API. Import accepts a comma-separated file with a header and up to 500 leads per upload, maps the columns, and skips duplicate emails.
+
+The original pilot provisioning command uses `CRM_RESET_EMAIL_FROM` and a sendmail-compatible transport. Workspace owners and admins can also invite teammates by email from the Team page. The default executable is `/usr/sbin/sendmail`; set `CRM_SENDMAIL_PATH` if your host supplies a different path. Bootstrap the workspace by starting the backend once, then run the following from an operator terminal:
+
+```bash
+node --env-file=.env.local --import tsx server/invite.ts person@example.com
+```
+
+For a deployed environment with environment variables already loaded, use `npm run admin:invite -- person@example.com`. The recipient follows the link to set a password and gets CRM access to the existing shared workspace. Pilot invitations grant the Member role in the original workspace. Use the Team page to grant an existing account access to another workspace.
+
+## Team and workspaces
+
+Open **Team & workspaces** to create a workspace or add an existing account by email. Owners can grant Admin, Member, or Viewer access. Admins manage members and viewers and edit settings. Members can work on CRM records. Viewers have read-only CRM access. Use the sidebar to switch workspaces.
+
+Leads, deals, and follow-ups can be assigned to teammates. Use the Assignment filter to see your work or unassigned records. Workspace audit entries retain the identity of the acting user. Record edits from the browser use a version check to prevent overwriting a more recent edit.
+
+## Email invitations and verified signup
+
+- **Team invitations.** In **Team & workspaces → Invite a teammate**, enter their email and select their role. Owners can invite admins, members, and viewers. Admins can invite members and viewers. The recipient uses a one-time link that expires after an hour. Team managers can revoke pending invitations.
+- **Public signup.** Configure the settings below and restart the API. Customers open `/join`, request a verification email, follow the link, and set their name, password, and workspace name. GlassCRM records the terms and privacy acceptance and creates the verified account and its owner membership together.
+- **Email delivery.** Set a verified `CRM_ACCOUNT_EMAIL_FROM` with `RESEND_API_KEY`. The account sender defaults to `CRM_INTAKE_EMAIL_FROM`. If `CRM_ACCOUNT_EMAIL_FROM` and `CRM_SENDMAIL_PATH` are both set, account emails use that sendmail transport. Password recovery also uses this transport unless a separate `CRM_RESET_EMAIL_FROM` is configured. Use a reachable HTTPS `CRM_ORIGIN` outside local testing.
+- **Enable public signup.** Set `CRM_PUBLIC_SIGNUP=true`, `CRM_TERMS_URL`, and `CRM_PRIVACY_URL` to the approved public policy URLs. Production requires HTTPS for both. Signup stays closed by default. Email invitations are available whenever account mail is configured.
+
+Workspace CRM queries use PostgreSQL row-level security under the `glasscrm_workspace` role. Each transaction sets its workspace ID locally, which works with connection pooling and clears the context when the transaction ends. The database role applying migrations must own the CRM tables and be able to create or grant the workspace role. Platform administration, signup, and mail queue dispatch perform their own privileged operations outside that scoped role.
+
+## Website inquiries and booking
+
+Set `RESEND_API_KEY` and `CRM_INTAKE_EMAIL_FROM` to an address on your verified sender domain. Restart GlassCRM and turn on **Accept website inquiries** in Settings. Open the inquiry link from Settings in the workspace receiving the leads, then share that link with prospects. To record campaign attribution, add a source such as `?source=facebook-ads` or `?utm_source=facebook`. The dashboard counts leads by original source and shows the highest-volume inquiry campaigns. Open **Tags** to create an audience before assigning leads, then use **Add leads** or **Assigned leads** to manage membership. The source and tag filters on Leads also apply to CSV export. The workspace logs the inquiry and queues a transactional email asking about the prospect’s needs, budget, and timeline. The prospect answers these questions on the private booking page before selecting a time. GlassCRM saves the answers under **Pre-call answers** in the lead and linked deal activity histories, even if the prospect hasn’t booked yet. The first booking attaches to an open deal for that lead or creates a deal in New.
+
+The inquiry form collects a phone number with its country code and saves the international number to the lead. In **Settings → Lead capture and booking**, pick **Phone call**, **Video call**, or **In person**, and enter the link or address where applicable. The booking page and confirmation email show the joining details for new bookings. Open an existing booked lead or deal to add or change joining details and optionally email the update. Open a future appointment to reschedule or cancel it and optionally notify the prospect. After the scheduled start, record attendance or a no-show and optionally schedule a follow-up. New bookings schedule a reminder up to 24 hours before the appointment. Booked appointments are listed under **Dashboard → Upcoming meetings** and **Follow-ups → Today or Upcoming**.
+
+Appointments last 30 minutes, are offered on weekdays up to 14 days out, and are shown in the visitor's local time. Set `CRM_BOOKING_HOURS_UTC` to comma-separated UTC start hours. The starter calendar tracks its own bookings. Repeated submissions for the same email are deduplicated. After a prospect saves pre-call answers, GlassCRM sends one reminder with their booking link after 24 hours if they haven’t booked and the link is still valid. Booking cancels a pending reminder.
+
+For delivery receipts, configure the Resend endpoint at your public HTTPS app's `/api/webhooks/resend` and set `RESEND_WEBHOOK_SECRET`. Subscribe to `email.delivered`, `email.bounced`, `email.suppressed`, and `email.failed`. **Sent to email provider** means the provider accepted the send request. **Delivered to receiving mail server** comes from the signed webhook. The lead activity timeline shows both. The origin used in booking links is `CRM_ORIGIN`, so use a publicly reachable origin when inviting real prospects.
 
 ### Environment variables
 
@@ -107,12 +146,12 @@ Vite proxies `/api` to the backend on port `3001`. Use the configured `CRM_ORIGI
 
 GlassCRM runs **self-managed Better Auth** on the Node server backed by Neon PostgreSQL (not a separate Neon Managed Auth service), mounted under `/api/auth/` (`/sign-in/email`, `/get-session`, `/sign-out`).
 
-- **Public signup disabled:** `/api/auth/sign-up/email` returns `400`. Creating a Better Auth `"user"` row alone does not grant CRM access — every API request checks membership in `crm_administrator` (`id = 1`) or `crm_superadmins`. Email matching alone never promotes an existing account.
+- **Verified signup:** The direct Better Auth sign-up route stays disabled. The optional public `/join` flow verifies email before creating an account. Creating a Better Auth `"user"` row alone does not grant CRM access — workspace API requests require access to the selected workspace. Email matching alone never promotes an existing account.
 - **Role escalation rules:** A fresh deployment grants its first bootstrap administrator both `crm_administrator` and `crm_superadmins`. Existing or SQLite-imported accounts require explicit operator provisioning; schema migrations never grant the superadmin role.
 - **Superadmin dashboard (`/app#/superadmin`):** Protected by a database-backed `role === "superadmin"` check on every request. Allows revoking sessions for any account while preserving the acting session and recording an audit event. Password hashes, session tokens, and secrets are never returned.
 - **Sessions & sign-in UX:** Sessions are hard-capped at **8 hours** on the server (`updateAge: 1h`). The sign-in form includes `Show`/`Hide` password and an unchecked-by-default `Remember me` toggle (persistent cookie `Max-Age=28800` when checked; browser-session cookie when unchecked). Passwords are never saved in browser storage.
 - **Cookies & revocation:** Cookies are `HttpOnly` and `SameSite=Strict`, plus `Secure` in production. Session cookie caching is disabled so sign-out, password rotation, and superadmin revocation invalidate access immediately.
-- **Rate limiting:** Better Auth enforces database-backed rate limits (`60 req / 60s` general auth, `10 req / 900s` on `/sign-in/email`). The server overwrites `x-glasscrm-client-ip` from `req.socket.remoteAddress` so browser headers cannot spoof IPs. Behind Render's proxy, requests may share a conservative login-rate bucket.
+- **Rate limiting:** The database allows up to 10 sign-in requests and five password-reset requests per email in a 15-minute window. Account buckets use a keyed hash of the normalized email. Better Auth also applies a separate per-IP limit. On Vercel, the app uses the platform-provided `x-vercel-forwarded-for` header; standalone Node uses the socket peer.
 
 ## Operator runbooks
 
@@ -171,6 +210,16 @@ CRM_SQLITE_PATH=/absolute/path/to/crm.sqlite npm run db:import-sqlite
 4. Start the service and verify sign-in with the existing administrator password. (Run `admin:provision-superadmin` separately if superadmin dashboard access is needed.)
 5. Keep the old installation stopped during cutover.
 
+## Deploy on Vercel with Neon
+
+The Vercel project serves the Vite site from `dist` and routes CRM API requests through the Node.js function in `api/handler.ts`. The Function does not apply migrations at startup. Run `npm run db:migrate` against the intended database before releasing a build, using a direct Neon connection. Apply the initial administrator bootstrap on a new database before opening the workspace.
+
+- Set `CRM_ORIGIN` to the exact public HTTPS site origin. Set production `DATABASE_URL` and `BETTER_AUTH_SECRET` in Vercel. Keep database and mail credentials server-only.
+- Configure `RESEND_API_KEY` and a verified `CRM_ACCOUNT_EMAIL_FROM` for account invitations and recovery. Use `CRM_INTAKE_EMAIL_FROM` to enable prospect emails. Leave public signup closed until the approved policies are published and both URLs are set. Verify signup, role-specific invitations, and password reset with a real test inbox before opening registration.
+- Functions have no permanent mail worker. Set a strong `CRON_SECRET` and schedule authenticated GET requests to `/api/ops/process-mail` at your intended email-processing interval. It accepts `Authorization: Bearer <CRON_SECRET>` and processes up to five queued messages per invocation. Verify your hosting plan supports the required scheduling frequency before relying on timed reminders.
+- Run `node scripts/check-production.mjs` to check public routes, API health, Neon readiness, and enrollment configuration. In GitHub Actions, the **Production smoke check** runs manually or twice an hour after setting the `GLASSCRM_PRODUCTION_URL` repository variable and merging the workflow. Review the run results and Vercel's production logs. The API emits structured request metadata such as status and duration while omitting request bodies and query strings.
+- For a Neon recovery drill, take a snapshot of the intended production branch and restore it into a separate branch. Compare CRM table and row counts and test a read from the restored database. Record the snapshot, restore branch, results, and any limits of the evidence. Keep the production branch as the default throughout the drill.
+
 ## Deploy on Render with Neon
 
 Deploy one **Node web service** serving both the prerendered site/SPA and API from one HTTPS origin. See `render.yaml` for the optional Blueprint template.
@@ -179,12 +228,12 @@ Deploy one **Node web service** serving both the prerendered site/SPA and API fr
 - **Region:** Virginia (near Neon in AWS `us-east-1`)
 - **Build command:** `npm ci --include=dev && npm run build`
 - **Start command:** `npm start`
-- **Health check:** `GET /api/health` (confirms startup completed without polling or waking Neon)
+- **Health check:** `GET /api/health` confirms startup without waking Neon. `GET /api/ready` checks PostgreSQL and returns HTTP 503 when the database is unavailable.
 - **Persistent disk:** Not required
 
 Set `NODE_ENV=production`, `CRM_HOST=0.0.0.0`, `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CRM_ADMIN_EMAIL`, and `CRM_ADMIN_PASSWORD` in Render's Environment settings. Keep `BETTER_AUTH_SECRET` stable across deploys. When using a custom domain, set `CRM_ORIGIN=https://your-domain.example` (and `PUBLIC_SITE_URL` if canonical links should match at build time).
 
-Startup applies Better Auth's PostgreSQL schema plus `migrations/001-crm.sql` and `migrations/002-superadmins.sql` under a Neon-pooler-safe transaction advisory lock before accepting requests. Production responses include strict CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `HSTS`, and `X-Robots-Tag: noindex, nofollow` on `/app`. `SIGTERM`/`SIGINT` drain active requests and close the PostgreSQL pool.
+Startup applies Better Auth's PostgreSQL schema plus the SQL migrations in `migrations/` under a Neon-pooler-safe transaction advisory lock before accepting requests. Production responses include strict CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `HSTS`, and `X-Robots-Tag: noindex, nofollow` on `/app`. `SIGTERM`/`SIGINT` drain active requests and close the PostgreSQL pool.
 
 Static-only hosting of `dist/` cannot serve the authenticated API.
 
@@ -197,7 +246,7 @@ Static-only hosting of `dist/` cannot serve the authenticated API.
 | `npm start`                          | Start backend using process environment variables                              |
 | `npm run build`                      | Run `typecheck`, Vite dual-entry production build, and `scripts/prerender.tsx` |
 | `npm run preview`                    | Preview built Vite output locally (static assets only; no API)                 |
-| `npm run db:migrate`                 | Apply Better Auth and SQL migrations (`001`, `002`) idempotently               |
+| `npm run db:migrate`                 | Apply Better Auth and CRM SQL migrations idempotently                          |
 | `npm run db:import-sqlite`           | Import a legacy read-only SQLite workspace into an empty database              |
 | `npm run admin:provision-superadmin` | Explicitly create/update a superadmin account and revoke its prior sessions    |
 | `npm run admin:reset-password`       | Rotate `crm_administrator` password and revoke all of its sessions             |
@@ -266,10 +315,6 @@ render.yaml                    Optional Render Blueprint template
 
 ## Current limitations and roadmap
 
-GlassCRM is intentionally scoped as a single-workspace private preview today. Before public multi-tenant SaaS launch, key planned milestones include:
-
-- **Phase 0 (Hardening):** Actor attribution in CRM audit events, streaming body-size `413` handling on `/api/auth/*`, `URIError`/UUID validation, `csvCell()` unit tests, and removing the unused `@fontsource-variable/manrope` package.
-- **Phase 1 (Multi-tenant core):** Organizations, memberships/RBAC, `organization_id` + PostgreSQL RLS isolation, normalized columns (`NUMERIC(14,2)` money, immutable `closed_at`), server-side pagination, optimistic concurrency, and proxy-aware per-account throttling.
-- **Phase 2–5 (SaaS & CRM depth):** Transactional email (verification, password resets, invitations, contact form), public signup + legal pages, payment/subscription integration, notes/tasks/CSV import, and MFA/SSO.
+GlassCRM is in private preview. The workspace API uses server-side membership checks, scoped queries, database constraints and PostgreSQL row-level security. Large-workspace pagination, tag-based campaigns, subscriptions, and production backup and restore verification remain future work.
 
 See [docs/PRD.md](docs/PRD.md), [docs/CRD.md](docs/CRD.md), and [docs/TRD.md](docs/TRD.md) for the complete audit findings, acceptance criteria, and technical specifications.

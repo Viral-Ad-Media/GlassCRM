@@ -44,8 +44,8 @@ test("static public pages work without JavaScript and without CRM API requests",
   ).toHaveAttribute("href", /^mailto:viraladmediacontent@gmail.com\?subject=/);
   await page.getByText("Can I sign up today?", { exact: true }).click();
   await expect(
-    page.getByText(/support for multiple workspaces are still in development/),
-  ).toBeVisible();
+    page.getByRole("link", { name: "Check signup availability" }),
+  ).toHaveAttribute("href", "/join");
   await context.close();
 });
 test("workspace entry is protected and legacy bookmarks retain their destination", async ({

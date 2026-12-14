@@ -35,3 +35,24 @@ export async function transaction<T>(
     client.release();
   }
 }
+
+export async function setWorkspaceRole(
+  client: PoolClient,
+  workspaceId: string,
+) {
+  await client.query("SET LOCAL ROLE glasscrm_workspace");
+  await client.query("SELECT set_config('glasscrm.workspace_id',$1,true)", [
+    workspaceId,
+  ]);
+}
+
+export function workspaceTransaction<T>(
+  pool: Pool,
+  workspaceId: string,
+  operation: (client: PoolClient) => Promise<T>,
+) {
+  return transaction(pool, async (client) => {
+    await setWorkspaceRole(client, workspaceId);
+    return operation(client);
+  });
+}

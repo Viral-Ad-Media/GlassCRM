@@ -10,7 +10,7 @@ export function ProductPage() {
           <a className="button" href="/contact">
             Request access
           </a>
-          <a className="button button-secondary" href="/app">
+          <a className="button button-secondary" href="/login">
             Open workspace
           </a>
         </div>

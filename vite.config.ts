@@ -13,9 +13,12 @@ export default defineConfig({
       configureServer(server) {
         devServer = server;
         server.middlewares.use((req, _res, next) => {
+          const path = req.url?.split("?")[0]?.replace(/\/$/, "");
           if (
-            req.url?.split("?")[0] === "/app" ||
-            req.url?.split("?")[0] === "/app/"
+            path &&
+            ["/app", "/login", "/demo", "/inquire", "/book", "/join"].includes(
+              path,
+            )
           )
             req.url = "/app.html";
           next();
@@ -48,7 +51,9 @@ export default defineConfig({
     port: 3000,
     strictPort: true,
     host: "127.0.0.1",
-    proxy: { "/api": "http://127.0.0.1:3001" },
+    proxy: {
+      "/api": process.env.GLASSCRM_DEV_API_URL ?? "http://127.0.0.1:3001",
+    },
   },
   build: {
     rollupOptions: {
