@@ -11,6 +11,9 @@ export function ContactPage() {
             Tell us how your team works and what gets in the way.
           </p>
           <div className="actions">
+            <a className="button button-secondary" href="/inquire">
+              Send an inquiry
+            </a>
             <a className="button" href={inquiryHref}>
               Write to GlassCRM
             </a>
@@ -53,8 +56,10 @@ export function ContactPage() {
             <details>
               <summary>Can I sign up today?</summary>
               <p>
-                Private preview supports one workspace. Public signup and
-                support for multiple workspaces are still in development.
+                <a className="text-link" href="/join">
+                  Check signup availability
+                </a>
+                . You can also join a workspace through a team invitation.
               </p>
             </details>
             <details>
@@ -64,7 +69,7 @@ export function ContactPage() {
             <details>
               <summary>Already have an account?</summary>
               <p>
-                <a className="text-link" href="/app">
+                <a className="text-link" href="/login">
                   Open your workspace
                 </a>{" "}
                 to continue.

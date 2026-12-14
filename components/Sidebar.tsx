@@ -1,5 +1,5 @@
 import { NavLink } from "react-router-dom";
-import { useWorkspace } from "../workspace";
+import { openWorkspace, useWorkspace } from "../workspace";
 import { useState, useEffect, useRef } from "react";
 export function Sidebar({ open, close }: { open: boolean; close: () => void }) {
   const { logout, profile } = useWorkspace();
@@ -53,13 +53,32 @@ export function Sidebar({ open, close }: { open: boolean; close: () => void }) {
             ✕
           </button>
         </div>
-        <nav className="flex-1 space-y-2 mt-8">
+        {profile.workspaces && profile.workspaces.length > 1 && (
+          <label className="mt-3 block text-sm">
+            Switch workspace
+            <select
+              value={profile.workspace?.id}
+              onChange={(event) => openWorkspace(event.target.value)}
+            >
+              {profile.workspaces.map((workspace) => (
+                <option key={workspace.id} value={workspace.id}>
+                  {workspace.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <nav className="min-h-0 flex-1 space-y-2 overflow-y-auto mt-4">
           {[
             ["/", "Dashboard"],
             ["/pipeline", "Pipeline"],
             ["/leads", "Leads"],
+            ["/tags", "Tags"],
+            ["/activities", "Follow-ups"],
+            ["/notifications", "Notifications"],
             ["/billing", "Capabilities"],
             ["/settings", "Settings"],
+            ...(profile.workspace ? [["/team", "Team & workspaces"]] : []),
             ...(profile.role === "superadmin"
               ? [["/superadmin", "Superadmin"]]
               : []),

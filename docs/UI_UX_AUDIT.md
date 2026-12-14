@@ -1,6 +1,6 @@
 # GlassCRM UI/UX audit
 
-Reviewed 12 November 2026 using [Hallmark v2.0.0](https://github.com/nutlope/hallmark). This change adds a public SaaS website and improves the existing private workspace. It does not implement tenant isolation.
+Reviewed 12 November 2026 using [Hallmark v2.0.0](https://github.com/nutlope/hallmark). This review covers the November marketing site and workspace. Signup, invitations, and other features added later need their own UI review. Deployment, mail delivery, rate limiting, and database recovery are tracked in the [PRD launch gates](PRD.md#92-phased-delivery-roadmap--launch-gates).
 
 ## Findings and changes
 
@@ -29,6 +29,6 @@ Verification includes production static-route and security-header tests; browser
 
 ## Scope and material
 
-No published prices, testimonials, customer logos or performance claims were supplied. None are invented. Marketing uses only the existing product and explicitly describes the private preview. Public registration, organizations, tenant-scoped authorization, memberships, billing and subscription limits remain future backend work.
+No published prices, testimonials, customer logos or performance claims were supplied. None are invented. Marketing uses only the existing product and explicitly describes the private preview. The November release covered here preceded the current workspace and onboarding features.
 
 Image slots are real captures: a 1536px-wide pipeline board, a 248px pipeline-column detail, a 1440px lead list captured at 2×, a 512px lead editor, and an 1184px overview. The most useful next brand input is an approved customer-specific positioning statement; approved public pricing is required before replacing the preview pricing page.

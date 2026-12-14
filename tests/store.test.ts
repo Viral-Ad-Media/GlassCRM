@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { migrate } from "../server/migrate.js";
 import { Store } from "../server/store.js";
 import { database } from "./helpers.js";
 import {
@@ -21,6 +22,26 @@ test("PostgreSQL stores records, enforces relationships, and rolls back failed a
       status: "New",
       value: 12345.67,
     })) as Lead;
+    assert.equal(lead.origin, "manual");
+    await store.tagLeads([lead.id], "Fitness", "add");
+    await store.tagLeads([lead.id], "fitness", "add");
+    assert.deepEqual((await store.snapshot()).leads[0]?.tags, ["Fitness"]);
+    await store.save(
+      "leads",
+      {
+        name: lead.name,
+        company: lead.company,
+        email: lead.email,
+        status: "Contacted",
+        value: lead.value,
+        origin: "inquiry",
+      },
+      lead.id,
+    );
+    assert.equal((await store.snapshot()).leads[0]?.origin, "manual");
+    assert.deepEqual((await store.snapshot()).leads[0]?.tags, ["Fitness"]);
+    await store.tagLeads([lead.id], "FITNESS", "remove");
+    assert.deepEqual((await store.snapshot()).leads[0]?.tags, []);
     const deal = (await store.save("deals", {
       leadId: lead.id,
       title: "Contract",
@@ -107,4 +128,45 @@ test("shared validation rejects invalid records", () => {
     }).success,
     false,
   );
+});
+
+test("the tag library backfills legacy tags and keeps tags without assigned leads", async () => {
+  const db = await database();
+  try {
+    const store = new Store(db.pool);
+    const lead = (await store.save("leads", {
+      name: "Legacy contact",
+      company: "Lead Studio",
+      email: "legacy-tags@example.com",
+      status: "New",
+      value: 0,
+      tags: ["Prospect"],
+    })) as Lead;
+    await db.pool.query("DROP TABLE crm_tags");
+    await migrate(db.pool, db.auth);
+    assert.deepEqual((await store.snapshot()).tags, [
+      { key: "prospect", name: "Prospect" },
+    ]);
+
+    await Promise.all([
+      store.createTag("New audience"),
+      store.createTag("new audience"),
+    ]);
+    let snapshot = await store.snapshot();
+    assert.equal(
+      snapshot.tags?.filter(({ key }) => key === "new audience").length,
+      1,
+    );
+    assert.deepEqual(snapshot.leads[0]?.tags, ["Prospect"]);
+    await store.tagLeads([lead.id], "New audience", "add");
+    snapshot = await store.snapshot();
+    assert.deepEqual(snapshot.leads[0]?.tags, ["Prospect", "New audience"]);
+    await store.tagLeads([lead.id], "NEW AUDIENCE", "remove");
+    await migrate(db.pool, db.auth);
+    snapshot = await store.snapshot();
+    assert.ok(snapshot.tags?.some(({ key }) => key === "new audience"));
+    assert.deepEqual(snapshot.leads[0]?.tags, ["Prospect"]);
+  } finally {
+    await db.close();
+  }
 });

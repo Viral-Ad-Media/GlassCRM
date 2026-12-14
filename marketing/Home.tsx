@@ -15,8 +15,8 @@ export function HomePage() {
             <a className="button" href="/contact">
               Request access
             </a>
-            <a className="button button-secondary" href="/product">
-              See the product
+            <a className="button button-secondary" href="/demo">
+              View demo
             </a>
           </div>
         </div>
@@ -99,7 +99,7 @@ export function HomePage() {
           <summary>Is GlassCRM open for signup?</summary>
           <p>
             GlassCRM is in private preview. Request access to discuss your
-            workflow. Existing administrators can <a href="/app">sign in</a>.
+            workflow. Existing administrators can <a href="/login">sign in</a>.
           </p>
         </details>
         <details>

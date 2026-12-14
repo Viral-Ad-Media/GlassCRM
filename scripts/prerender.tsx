@@ -10,6 +10,9 @@ const template = await readFile("dist/index.html", "utf8");
 const origin = (
   process.env.PUBLIC_SITE_URL ??
   process.env.RENDER_EXTERNAL_URL ??
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : undefined) ??
   "https://glasscrm.onrender.com"
 ).replace(/\/$/, "");
 if (new URL(origin).origin !== origin)

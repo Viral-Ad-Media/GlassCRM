@@ -4,6 +4,7 @@ import { runtime } from "./runtime.js";
 import { migrate } from "./migrate.js";
 import { transaction } from "./database.js";
 import {
+  defaultWorkspaceId,
   leadInput,
   dealInput,
   settingsInput,
@@ -102,9 +103,10 @@ try {
     }
     const settings = rows.find((r) => r.kind === "settings");
     if (settings)
-      await client.query("UPDATE crm_settings SET data=$1 WHERE id=1", [
-        settingsInput.parse(JSON.parse(settings.data)),
-      ]);
+      await client.query(
+        "UPDATE crm_settings SET data=$1 WHERE workspace_id=$2",
+        [settingsInput.parse(JSON.parse(settings.data)), defaultWorkspaceId],
+      );
     for (const event of events)
       await client.query(
         "INSERT INTO crm_events(id,action,timestamp) VALUES($1,$2,$3)",

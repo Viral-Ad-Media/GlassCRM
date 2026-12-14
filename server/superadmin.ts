@@ -3,7 +3,11 @@ import { hashPassword } from "better-auth/crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { transaction } from "./database.js";
-import type { SuperadminOverview, SuperadminUser } from "../shared.js";
+import {
+  defaultWorkspaceId,
+  type SuperadminOverview,
+  type SuperadminUser,
+} from "../shared.js";
 
 export const superadminInput = z
   .object({
@@ -87,17 +91,17 @@ export class SuperadminStore {
         (SELECT max(x."updatedAt") FROM session x WHERE x."userId"=u.id AND x."expiresAt">now()) AS "lastActiveAt"
         FROM "user" u LEFT JOIN crm_superadmins s ON s.user_id=u.id LEFT JOIN crm_administrator a ON a.user_id=u.id
         ORDER BY u."createdAt",u.id LIMIT 25 OFFSET ((least($2,(SELECT pages FROM paging))-1)*25)),
-      recent_events AS (SELECT id,action,timestamp FROM crm_events ORDER BY timestamp DESC,id DESC LIMIT 20)
+      recent_events AS (SELECT id,action,timestamp FROM crm_events WHERE workspace_id=$3 ORDER BY timestamp DESC,id DESC LIMIT 20)
       SELECT jsonb_build_object(
         'generatedAt',now(),'currentUserId',$1::text,
-        'workspace',jsonb_build_object('name',(SELECT data->>'workspaceName' FROM crm_settings WHERE id=1),'supportEmail',(SELECT data->>'supportEmail' FROM crm_settings WHERE id=1),'mode','single-workspace'),
+        'workspace',jsonb_build_object('name',(SELECT data->>'workspaceName' FROM crm_settings WHERE workspace_id=$3),'supportEmail',(SELECT data->>'supportEmail' FROM crm_settings WHERE workspace_id=$3),'mode','single-workspace'),
         'health',jsonb_build_object('database','connected','authentication','Better Auth'),
         'totals',jsonb_build_object('users',users,'superadmins',superadmins,'activeSessions',active_sessions,'leads',leads,'deals',deals),
         'users',COALESCE((SELECT jsonb_agg(to_jsonb(directory)) FROM directory),'[]'::jsonb),
         'userPage',least($2,(SELECT pages FROM paging)),'userPages',(SELECT pages FROM paging),
         'events',COALESCE((SELECT jsonb_agg(to_jsonb(recent_events)) FROM recent_events),'[]'::jsonb)
       ) AS data FROM totals`,
-      [currentUserId, page],
+      [currentUserId, page, defaultWorkspaceId],
     );
     return rows[0]!.data;
   }

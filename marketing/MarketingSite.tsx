@@ -46,8 +46,8 @@ function Nav({ route }: { route: MarketingRoute }) {
           {label}
         </a>
       ))}
-      <a className="workspace-link" href="/app">
-        Open workspace
+      <a className="workspace-link" href="/login">
+        Sign in
       </a>
     </>
   );
@@ -90,7 +90,7 @@ export function MarketingSite({ route }: { route: MarketingRoute }) {
               <a href="/product">Product</a>
               <a href="/pricing">Pricing</a>
               <a href="/contact">Contact</a>
-              <a href="/app">Sign in</a>
+              <a href="/login">Sign in</a>
             </nav>
           </div>
           <div className="footer-base">

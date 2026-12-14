@@ -1,17 +1,31 @@
 import { useEffect, useRef, useState } from "react";
 import { useWorkspace } from "../workspace";
-import { stages, leadInput, dealInput, type Lead, type Deal } from "../shared";
+import {
+  stages,
+  leadInput,
+  leadOrigin,
+  leadOrigins,
+  leadOriginLabels,
+  dealInput,
+  type Lead,
+  type Deal,
+  type DealInput,
+} from "../shared";
 export function Editor({
   kind,
   record,
+  sourceLead,
+  startingStage,
   close,
 }: {
   kind: "leads" | "deals";
   record?: Lead | Deal;
+  sourceLead?: Lead;
+  startingStage?: DealInput["stageId"];
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { data, mutate } = useWorkspace();
+  const { data, mutate, profile } = useWorkspace();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -19,6 +33,9 @@ export function Editor({
   }, []);
   const lead = kind === "leads" ? (record as Lead | undefined) : undefined;
   const deal = kind === "deals" ? (record as Deal | undefined) : undefined;
+  const [stage, setStage] = useState(
+    startingStage ?? deal?.stageId ?? (sourceLead ? "qualified" : "new"),
+  );
   return (
     <dialog
       ref={dialog}
@@ -35,21 +52,44 @@ export function Editor({
           event.preventDefault();
           setError("");
           const form = new FormData(event.currentTarget);
+          const tagText = String(form.get("tags") ?? "");
           const raw =
             kind === "leads"
               ? {
+                  assigneeId: form.has("assigneeId")
+                    ? form.get("assigneeId") || null
+                    : undefined,
                   name: form.get("name"),
                   company: form.get("company"),
                   email: form.get("email"),
                   status: form.get("status"),
+                  origin: form.get("origin") || undefined,
+                  tags:
+                    tagText === (lead?.tags?.join(", ") ?? "")
+                      ? undefined
+                      : tagText
+                          .split(",")
+                          .map((tag) => tag.trim())
+                          .filter(Boolean),
+                  phone: form.get("phone"),
                   value: Number(form.get("value")),
                 }
               : {
+                  assigneeId: form.has("assigneeId")
+                    ? form.get("assigneeId") || null
+                    : undefined,
                   title: form.get("title"),
-                  leadId: form.get("leadId"),
+                  leadId: sourceLead?.id ?? form.get("leadId"),
                   stageId: form.get("stageId"),
                   value: Number(form.get("value")),
-                  probability: Number(form.get("probability")),
+                  probability:
+                    stage === "won"
+                      ? 100
+                      : stage === "lost"
+                        ? 0
+                        : Number(form.get("probability")),
+                  expectedCloseDate: form.get("expectedCloseDate") || null,
+                  lossReason: stage === "lost" ? form.get("lossReason") : null,
                 };
           const parsed = (kind === "leads" ? leadInput : dealInput).safeParse(
             raw,
@@ -64,6 +104,7 @@ export function Editor({
               `${kind}${record ? `/${record.id}` : ""}`,
               record ? "PUT" : "POST",
               parsed.data,
+              record?.updatedAt,
             );
             close();
           } catch (e) {
@@ -77,6 +118,26 @@ export function Editor({
           {record ? "Edit" : "New"} {kind === "leads" ? "lead" : "deal"}
         </h2>
         <fieldset disabled={busy} className="space-y-3">
+          {profile.members && (
+            <label className="block">
+              Assigned to
+              <select
+                name="assigneeId"
+                defaultValue={
+                  record?.assigneeId ?? sourceLead?.assigneeId ?? ""
+                }
+              >
+                <option value="">Unassigned</option>
+                {profile.members
+                  .filter((member) => member.role !== "viewer")
+                  .map((member) => (
+                    <option key={member.id} value={member.id}>
+                      {member.name} ({member.email})
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
           {kind === "leads" ? (
             <>
               <label className="block">
@@ -109,6 +170,39 @@ export function Editor({
                 />
               </label>
               <label className="block">
+                Phone
+                <input
+                  type="tel"
+                  name="phone"
+                  maxLength={60}
+                  defaultValue={lead?.phone}
+                />
+              </label>
+              {lead && leadOrigin(lead) === "unknown" && (
+                <label className="block">
+                  Original source
+                  <select name="origin" defaultValue="">
+                    <option value="">Source not recorded</option>
+                    {leadOrigins.map((origin) => (
+                      <option key={origin} value={origin}>
+                        {leadOriginLabels[origin]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label className="block">
+                Tags
+                <input
+                  name="tags"
+                  defaultValue={lead?.tags?.join(", ")}
+                  placeholder="e.g. Fitness, Warm lead"
+                />
+                <span className="block text-sm">
+                  Separate tags with commas.
+                </span>
+              </label>
+              <label className="block">
                 Status
                 <select name="status" defaultValue={lead?.status ?? "New"}>
                   {["New", "Contacted", "Qualified", "Unqualified"].map((s) => (
@@ -123,7 +217,12 @@ export function Editor({
                 Deal title
                 <input
                   name="title"
-                  defaultValue={deal?.title}
+                  defaultValue={
+                    deal?.title ??
+                    (sourceLead
+                      ? `${sourceLead.company} opportunity`.slice(0, 200)
+                      : undefined)
+                  }
                   required
                   maxLength={200}
                   autoFocus
@@ -134,7 +233,8 @@ export function Editor({
                 <select
                   aria-label="Lead"
                   name="leadId"
-                  defaultValue={deal?.leadId ?? ""}
+                  disabled={Boolean(sourceLead)}
+                  defaultValue={deal?.leadId ?? sourceLead?.id ?? ""}
                   required
                 >
                   <option value="" disabled>
@@ -149,7 +249,13 @@ export function Editor({
               </label>
               <label className="block">
                 Stage
-                <select name="stageId" defaultValue={deal?.stageId ?? "new"}>
+                <select
+                  name="stageId"
+                  value={stage}
+                  onChange={(event) =>
+                    setStage(event.target.value as DealInput["stageId"])
+                  }
+                >
                   {stages.map((s) => (
                     <option value={s.id} key={s.id}>
                       {s.name}
@@ -157,6 +263,25 @@ export function Editor({
                   ))}
                 </select>
               </label>
+              <label className="block">
+                Expected close date
+                <input
+                  type="date"
+                  name="expectedCloseDate"
+                  defaultValue={deal?.expectedCloseDate ?? ""}
+                />
+              </label>
+              {stage === "lost" && (
+                <label className="block">
+                  Loss reason
+                  <input
+                    name="lossReason"
+                    defaultValue={deal?.lossReason ?? ""}
+                    maxLength={500}
+                    required
+                  />
+                </label>
+              )}
               <label className="block">
                 Probability (%)
                 <input
@@ -179,7 +304,7 @@ export function Editor({
               min={0}
               max={1e12}
               step="0.01"
-              defaultValue={record?.value ?? 0}
+              defaultValue={record?.value ?? sourceLead?.value ?? 0}
               required
             />
           </label>

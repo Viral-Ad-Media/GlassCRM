@@ -1,36 +1,65 @@
+import { SignIn } from "./components/SignIn";
 import { authClient } from "./auth-client";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { defaultSettings, type Snapshot, type SessionProfile } from "./shared";
+export function openWorkspace(id: string) {
+  const url = new URL("/app", window.location.origin);
+  url.searchParams.set("workspace", id);
+  window.location.assign(url);
+}
+
 export async function api<T>(
   path: string,
   method = "GET",
   data?: unknown,
+  version?: string,
 ): Promise<T> {
+  const workspace = new URLSearchParams(window.location.search).get(
+    "workspace",
+  );
+  const headers = new Headers();
+  if (workspace) headers.set("x-glasscrm-workspace", workspace);
+  if (version) headers.set("x-glasscrm-record-version", version);
+  if (data !== undefined) headers.set("Content-Type", "application/json");
   const response = await fetch(`/api/${path}`, {
     method,
     credentials: "same-origin",
-    headers: data === undefined ? {} : { "Content-Type": "application/json" },
+    headers,
     body: data === undefined ? undefined : JSON.stringify(data),
   });
-  const result = (await response.json()) as T & { error?: string };
+  const result = (await response.json().catch(() => null)) as
+    (T & { error?: string }) | null;
   if (!response.ok) {
-    if (response.status === 401 && path !== "login")
+    if (response.status === 401)
       window.dispatchEvent(new Event("session-expired"));
-    throw new Error(result.error ?? "Request failed");
+    throw new Error(
+      result?.error ??
+        "GlassCRM could not complete the request. Try again shortly.",
+    );
   }
+  if (result === null)
+    throw new Error("GlassCRM returned an unexpected response.");
   return result;
 }
 type Context = {
   data: Snapshot;
   search: string;
   setSearch: (value: string) => void;
-  mutate: (path: string, method: string, value?: unknown) => Promise<void>;
+  refresh: () => Promise<void>;
+  mutate: (
+    path: string,
+    method: string,
+    value?: unknown,
+    version?: string,
+  ) => Promise<void>;
   email: string;
   profile: SessionProfile;
   logout: () => Promise<void>;
@@ -44,7 +73,6 @@ export const useWorkspace = () => {
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [email, setEmail] = useState<string | null>(null);
   const [profile, setProfile] = useState<SessionProfile | null>(null);
-  const [showPassword, setShowPassword] = useState(false);
   const [checking, setChecking] = useState(true);
   const [data, setData] = useState<Snapshot>({
     leads: [],
@@ -54,10 +82,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   });
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const changes = useRef(0);
+  const refreshId = useRef(0);
+  const refresh = useCallback(async () => {
+    const revision = changes.current;
+    const request = ++refreshId.current;
+    const snapshot = await api<Snapshot>("workspace");
+    if (changes.current === revision && refreshId.current === request)
+      setData(snapshot);
+  }, []);
   useEffect(() => {
     let active = true;
     const expired = () => {
+      changes.current += 1;
+      setSearch("");
+      setError("Your session expired. Sign in again to continue.");
       setEmail(null);
       setProfile(null);
       setData({ leads: [], deals: [], settings: defaultSettings, events: [] });
@@ -91,6 +130,36 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     };
   }, []);
   useEffect(() => {
+    if (!email) return;
+    let active = true;
+    let checkingSession = false;
+    const verify = async () => {
+      if (document.hidden || checkingSession) return;
+      checkingSession = true;
+      try {
+        const result = await authClient.getSession({
+          query: { disableRefresh: true },
+        });
+        if (active && !result.error && !result.data)
+          window.dispatchEvent(new Event("session-expired"));
+      } catch {
+        // A temporary outage does not prove the session expired.
+      } finally {
+        checkingSession = false;
+      }
+    };
+    const timer = window.setInterval(() => void verify(), 60000);
+    const onFocus = () => void verify();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, [email]);
+  useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const update = () =>
       document.documentElement.classList.toggle(
@@ -110,105 +179,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     );
   if (!email || !profile)
     return (
-      <main className="login-page min-h-screen grid place-items-center p-4">
-        <form
-          className="card w-full max-w-md space-y-4"
-          onSubmit={async (event) => {
-            event.preventDefault();
-            setBusy(true);
-            setError("");
-            const form = new FormData(event.currentTarget);
-            try {
-              const session = await authClient.signIn.email({
-                email: String(form.get("email")).trim().toLowerCase(),
-                password: String(form.get("password")),
-                rememberMe: form.get("rememberMe") === "on",
-              });
-              if (session.error)
-                throw new Error(
-                  session.error.message ?? "Invalid email or password",
-                );
-              if (!session.data) throw new Error("Sign in failed");
-              const [snapshot, identity] = await Promise.all([
-                api<Snapshot>("workspace"),
-                api<SessionProfile>("session"),
-              ]);
-              setData(snapshot);
-              setProfile(identity);
-              setShowPassword(false);
-              setEmail(session.data.user.email);
-            } catch (e) {
-              setError((e as Error).message);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <a className="login-home" href="/">
-            ← GlassCRM home
-          </a>
-          <h1 className="text-2xl font-semibold">Sign in to GlassCRM</h1>
-          <p>
-            Use the workspace administrator account. Access is currently by
-            invitation.
-          </p>
-          <label className="block">
-            Email
-            <input name="email" type="email" autoComplete="username" required />
-          </label>
-          <div>
-            <label className="block" htmlFor="workspace-password">
-              Password
-            </label>
-            <div className="password-control">
-              <input
-                id="workspace-password"
-                name="password"
-                type={showPassword ? "text" : "password"}
-                autoComplete="current-password"
-                required
-              />
-              <button
-                type="button"
-                className="password-toggle"
-                aria-controls="workspace-password"
-                aria-label={showPassword ? "Hide password" : "Show password"}
-                aria-pressed={showPassword}
-                onClick={() => setShowPassword((value) => !value)}
-              >
-                {showPassword ? "Hide" : "Show"}
-              </button>
-            </div>
-          </div>
-          <div>
-            <label className="flex items-center gap-3 min-h-11 cursor-pointer">
-              <input
-                type="checkbox"
-                name="rememberMe"
-                aria-describedby="remember-description"
-              />
-              Remember me
-            </label>
-            <p id="remember-description" className="text-sm">
-              Stay signed in across browser restarts for up to 8 hours. Use only
-              on a trusted device.
-            </p>
-          </div>
-          {error && (
-            <p role="alert" className="error">
-              {error}
-            </p>
-          )}
-          <button disabled={busy} className="btn">
-            {busy ? "Signing in…" : "Sign in"}
-          </button>
-          <p className="text-sm">
-            <a className="underline" href="/contact">
-              Need workspace access?
-            </a>
-          </p>
-        </form>
-      </main>
+      <SignIn
+        initialError={error}
+        onSignedIn={async () => {
+          const [snapshot, identity] = await Promise.all([
+            api<Snapshot>("workspace"),
+            api<SessionProfile>("session"),
+          ]);
+          setData(snapshot);
+          setProfile(identity);
+          setEmail(identity.email);
+          setError("");
+        }}
+      />
     );
   return (
     <Workspace.Provider
@@ -218,16 +201,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         profile,
         search,
         setSearch,
-        mutate: async (path, method, value) => {
-          setData(await api<Snapshot>(path, method, value));
+        refresh,
+        mutate: async (path, method, value, version) => {
+          changes.current += 1;
+          const snapshot = await api<Snapshot>(path, method, value, version);
+          changes.current += 1;
+          setData(snapshot);
         },
         logout: async () => {
           const result = await authClient.signOut();
           if (result.error)
             throw new Error(result.error.message ?? "Sign out failed");
+          changes.current += 1;
           setEmail(null);
           setProfile(null);
-          setShowPassword(false);
+          setError("");
           setSearch("");
           setData({
             leads: [],

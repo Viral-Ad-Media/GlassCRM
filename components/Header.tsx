@@ -1,7 +1,8 @@
-import { useLocation, useNavigate } from "react-router-dom";
+import { Bell } from "lucide-react";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useWorkspace } from "../workspace";
 export function Header({ openMenu }: { openMenu: () => void }) {
-  const { data, email, search, setSearch } = useWorkspace();
+  const { data, search, setSearch } = useWorkspace();
   const navigate = useNavigate();
   const location = useLocation();
   return (
@@ -38,26 +39,13 @@ export function Header({ openMenu }: { openMenu: () => void }) {
       >
         New lead
       </button>
-      <details className="relative">
-        <summary className="cursor-pointer">Activity</summary>
-        <div className="absolute right-0 top-8 card w-72 max-h-80 overflow-y-auto shadow-xl">
-          <p className="text-sm break-all">Signed in as {email}</p>
-          <ul className="divide-y">
-            {data.events.length ? (
-              data.events.map((event) => (
-                <li className="py-2 text-sm" key={event.id}>
-                  {event.action}
-                  <time className="block text-xs" dateTime={event.timestamp}>
-                    {new Date(event.timestamp).toLocaleString()}
-                  </time>
-                </li>
-              ))
-            ) : (
-              <li>No activity yet.</li>
-            )}
-          </ul>
-        </div>
-      </details>
+      <NavLink
+        to="/notifications"
+        className={({ isActive }) => `btn gap-2 ${isActive ? "" : "btn-quiet"}`}
+      >
+        <Bell size={17} aria-hidden="true" />
+        Activity
+      </NavLink>
     </header>
   );
 }
